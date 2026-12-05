@@ -1,0 +1,30 @@
+# ============================================================
+#  Configuration du bot d'alerte logement
+#  Modifiez les valeurs ci-dessous puis enregistrez le fichier.
+# ============================================================
+
+# Zones à surveiller : une région ("Île-de-France") ou des villes ("Paris", "Lyon"…)
+villes:
+  - Île-de-France
+
+# Loyer maximum en euros, charges comprises (mettre 0 pour ne pas filtrer)
+loyer_max: 700
+
+# Surface en m² : minimum et maximum (0 = pas de filtre)
+surface_min: 25
+surface_max: 40
+
+# Nombre de pièces minimum (1 = studio accepté)
+pieces_min: 1
+
+# Types de logement : appartement, maison (un ou les deux)
+types:
+  - appartement
+  - maison
+
+# Sites à interroger (retirez une ligne pour désactiver un site)
+sites:
+  - bienici   # inclut aussi beaucoup d'annonces d'agences (dont Orpi, Century 21, Foncia…)
+  - pap
+  - orpi
+  - inli

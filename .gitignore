@@ -1,0 +1,4 @@
+# Ne jamais publier vos identifiants Telegram
+.env
+__pycache__/
+probe/
