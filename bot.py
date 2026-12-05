@@ -276,7 +276,103 @@ def site_inli(ville: str, cfg: dict) -> list[Annonce]:
     return annonces
 
 
-SITES = {"bienici": site_bienici, "pap": site_pap, "orpi": site_orpi, "inli": site_inli}
+# --------------------------------------------------------------------------
+#  SeLoger, via les emails d'alerte reçus sur Gmail (lecture seule)
+# --------------------------------------------------------------------------
+
+def _lien_annonce(url: str) -> str:
+    """Suit les liens de suivi de l'email jusqu'à l'adresse de l'annonce,
+    sans jamais interroger le site SeLoger lui-même."""
+    for _ in range(5):
+        hote = urllib.parse.urlparse(url).netloc
+        if "seloger.com" in hote:
+            return url
+        try:
+            r = requests.get(url, headers=ENTETES, timeout=15, allow_redirects=False)
+        except requests.RequestException:
+            return url
+        suivant = r.headers.get("location")
+        if not suivant:
+            return url
+        url = urllib.parse.urljoin(url, suivant)
+    return url
+
+
+def annonces_depuis_email(contenu_html: str) -> list[Annonce]:
+    """Extrait les annonces d'un email d'alerte SeLoger."""
+    soupe = BeautifulSoup(contenu_html, "html.parser")
+    trouvees: dict[str, Annonce] = {}
+    deja_vu_bloc = set()
+    for lien in soupe.find_all("a", href=True):
+        if not lien["href"].startswith("http"):
+            continue
+        # On remonte jusqu'au bloc de l'annonce : celui qui contient un prix
+        bloc = lien
+        for _ in range(8):
+            texte = bloc.get_text(" ", strip=True)
+            if "€" in texte:
+                break
+            bloc = bloc.parent
+            if bloc is None:
+                break
+        # Un bloc d'annonce contient un seul prix ; sinon on est remonté trop haut
+        if bloc is None or texte.count("€") != 1 or len(texte) > 600:
+            continue
+        if id(bloc) in deja_vu_bloc:
+            continue  # plusieurs liens (photo, titre) pour la même annonce
+        deja_vu_bloc.add(id(bloc))
+        prix = re.search(r"(\d[\d\s \xa0.]*)\s*€", texte)
+        surface = re.search(r"(\d+(?:[.,]\d+)?)\s*m²", texte)
+        pieces = re.search(r"(\d+)\s*p(?:i[eè]ces?|\.)", texte)
+        lieu = re.search(r"([A-ZÀ-Ÿ][\w'\- ]+?)\s*\(?(\d{5})\)?", texte)
+        if not (prix and (surface or pieces)):
+            continue  # pas une annonce (bandeau publicitaire, etc.)
+        url = _lien_annonce(lien["href"])
+        m = re.search(r"/(\d{6,})\.htm", url)
+        ident = m.group(1) if m else normaliser(texte)[:80]
+        trouvees[ident] = Annonce(
+            site="SeLoger", id=ident, url=url,
+            prix=int(nombre(prix.group(1))) if nombre(prix.group(1)) else None,
+            surface=decimal(surface.group(1)) if surface else None,
+            pieces=int(pieces.group(1)) if pieces else None,
+            ville=f"{lieu.group(1).strip()} ({lieu.group(2)})" if lieu else "",
+        )
+    return list(trouvees.values())
+
+
+def site_seloger_email(ville: str, cfg: dict) -> list[Annonce]:
+    import email
+    import imaplib
+
+    adresse = os.environ.get("GMAIL_ADRESSE")
+    mot_de_passe = (os.environ.get("GMAIL_MOT_DE_PASSE") or "").replace(" ", "")
+    if not adresse or not mot_de_passe:
+        raise ValueError("GMAIL_ADRESSE ou GMAIL_MOT_DE_PASSE manquant (voir README)")
+    boite = imaplib.IMAP4_SSL("imap.gmail.com")
+    try:
+        boite.login(adresse, mot_de_passe)
+        boite.select("INBOX", readonly=True)  # lecture seule : rien n'est modifié
+        _, ids = boite.search(None, "X-GM-RAW", '"from:seloger.com newer_than:2d"')
+        annonces = []
+        for num in ids[0].split():
+            _, donnees = boite.fetch(num, "(BODY.PEEK[])")
+            message = email.message_from_bytes(donnees[0][1])
+            for partie in message.walk():
+                if partie.get_content_type() == "text/html":
+                    contenu = partie.get_payload(decode=True).decode(
+                        partie.get_content_charset() or "utf-8", errors="replace")
+                    annonces += annonces_depuis_email(contenu)
+        return annonces
+    finally:
+        try:
+            boite.logout()
+        except Exception:
+            pass
+
+
+SITES = {"bienici": site_bienici, "pap": site_pap, "orpi": site_orpi, "inli": site_inli,
+         "seloger_email": site_seloger_email}
+SITES_SANS_ZONE = {"seloger_email"}  # la zone est déjà réglée dans l'alerte SeLoger
 
 
 # --------------------------------------------------------------------------
@@ -339,7 +435,7 @@ def message(a: Annonce) -> str:
     return (
         f"🏠 <b>Nouveau logement · {html.escape(a.site, quote=False)}</b>\n"
         f"{' · '.join(details)}\n"
-        f"📍 {html.escape(a.ville, quote=False)} · {a.type.capitalize()}\n"
+        f"📍 {' · '.join(x for x in [html.escape(a.ville, quote=False), a.type.capitalize()] if x)}\n"
         f'<a href="{html.escape(a.url)}">👉 Voir l\'annonce</a>'
     )
 
@@ -359,7 +455,7 @@ def verifier() -> None:
         if not fonction:
             log(f"Site inconnu dans config.yaml : {nom_site}")
             continue
-        for ville in cfg["villes"]:
+        for ville in (cfg["villes"][:1] if nom_site in SITES_SANS_ZONE else cfg["villes"]):
             try:
                 annonces = [a for a in fonction(ville, cfg) if correspond(a, cfg)]
             except Exception as e:

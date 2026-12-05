@@ -28,3 +28,4 @@ sites:
   - pap
   - orpi
   - inli
+  - seloger_email   # SeLoger via vos emails d'alerte Gmail (voir README)

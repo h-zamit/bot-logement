@@ -45,6 +45,26 @@ python bot.py --boucle 300
 3. Onglet **Actions → Bot logement → Run workflow** pour un premier lancement.
    Ensuite il tourne seul toutes les 5 à 15 minutes environ.
 
+## 4. Ajouter SeLoger (via vos emails d'alerte)
+
+SeLoger bloque les robots : le bot lit donc les **emails d'alerte** que SeLoger vous envoie,
+en lecture seule (il ne marque rien comme lu et ne supprime rien).
+
+1. Sur SeLoger, créez une alerte (location, zone, budget, surface) et choisissez
+   de la recevoir **par email**, sur votre adresse Gmail.
+2. Activez la validation en deux étapes de votre compte Google :
+   https://myaccount.google.com/signinoptions/twosv
+3. Créez un **mot de passe d'application** : https://myaccount.google.com/apppasswords
+   (nom : « bot logement »). Google affiche 16 lettres : copiez-les.
+4. Ajoutez dans `.env` :
+   ```
+   GMAIL_ADRESSE=votre.adresse@gmail.com
+   GMAIL_MOT_DE_PASSE=abcd efgh ijkl mnop
+   ```
+5. Sur GitHub, ajoutez les mêmes valeurs en secrets `GMAIL_ADRESSE` et `GMAIL_MOT_DE_PASSE`.
+
+Ce mot de passe ne sert qu'au bot ; vous pouvez le supprimer à tout moment sur la même page Google.
+
 ## Fonctionnement
 
 - Au premier passage, le bot mémorise les annonces existantes **sans vous alerter**
